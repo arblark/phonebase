@@ -174,7 +174,7 @@ export default function Home() {
               <>
                 <RecentActionsDialog />
                 <ActionLogs logs={logs} loading={logsLoading} reloadLogs={reloadLogs} />
-                <UsersDialog />
+                <UsersDialog currentUser={currentUser} />
               </>
             )}
             <AddPhoneDialog 
@@ -217,7 +217,7 @@ export default function Home() {
                   <>
                     <RecentActionsDialog />
                     <ActionLogs logs={logs} loading={logsLoading} reloadLogs={reloadLogs} />
-                    <UsersDialog />
+                    <UsersDialog currentUser={currentUser} />
                   </>
                 )}
                 <AddPhoneDialog 

@@ -111,19 +111,10 @@ export function useAuth() {
   };
 
   const sendTelegramCode = async (telegramId: string, code: string) => {
-    const nextUpdate = getNextUpdateTime();
-    const message = `Ваш пароль для входа: ${code}\nПароль действителен до ${nextUpdate.toLocaleString('ru-RU', { 
-      hour: '2-digit',
-      minute: '2-digit',
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric'
-    })}`;
-
     const response = await fetch('/api/send-telegram-code', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ telegramId, code, message })
+      body: JSON.stringify({ telegramId, code })
     });
     return response.ok;
   };
@@ -133,7 +124,7 @@ export function useAuth() {
       const { data: user, error } = await supabase
         .from('users')
         .select('*')
-        .eq('username', username)
+        .eq('username', username.trim())
         .single();
 
       if (error || !user || user.role !== 'user') {
@@ -160,13 +151,21 @@ export function useAuth() {
         }
       }
 
+      const telegramId = (user.telegram_id ?? '').trim();
+      if (!telegramId) {
+        return {
+          success: false,
+          message: 'У пользователя не указан Telegram ID. Обратитесь к администратору.'
+        };
+      }
+
       const deviceId = localStorage.getItem('deviceId') || crypto.randomUUID();
       localStorage.setItem('deviceId', deviceId);
 
       const dailyPassword = generateDailyPassword();
       const nextUpdate = getNextUpdateTime();
 
-      await supabase
+      const { error: updateError } = await supabase
         .from('users')
         .update({
           daily_password: dailyPassword,
@@ -176,8 +175,36 @@ export function useAuth() {
         })
         .eq('id', user.id);
 
-      if (user.telegram_id) {
-        await sendTelegramCode(user.telegram_id, dailyPassword);
+      if (updateError) throw updateError;
+
+      const sent = await sendTelegramCode(telegramId, dailyPassword);
+
+      if (!sent) {
+        // Telegram не принял сообщение — откатываем пароль и привязку,
+        // чтобы пользователь не оказался заблокирован до 13:00 следующего дня
+        await supabase
+          .from('users')
+          .update({
+            daily_password: null,
+            password_expires_at: null,
+            password_requested_at: null,
+            device_id: null
+          })
+          .eq('id', user.id);
+
+        await supabase
+          .from('logs')
+          .insert({
+            user_id: user.id,
+            action: 'Ошибка отправки пароля',
+            details: `Не удалось отправить пароль пользователю ${user.username} в Telegram (ID: ${telegramId}). Запрос отменён.`,
+            timestamp: new Date().toISOString()
+          });
+
+        return {
+          success: false,
+          message: 'Не удалось отправить пароль в Telegram. Проверьте ID и напишите боту /start, затем попробуйте снова.'
+        };
       }
 
       await supabase
