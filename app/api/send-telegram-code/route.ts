@@ -10,7 +10,9 @@ export async function POST(request: NextRequest) {
 
   try {
     const body = await request.json();
-    const { telegramId, code } = body;
+    const rawTelegramId = body.telegramId;
+    const telegramId = typeof rawTelegramId === 'string' ? rawTelegramId.trim() : String(rawTelegramId ?? '');
+    const code = body.code;
 
     if (!telegramId || !code) {
       return NextResponse.json(
@@ -19,8 +21,15 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const message = `Ваш временный пароль для входа: ${code}\nПароль действителен в течение 5 минут.`;
-    
+    if (!/^-?\d+$/.test(telegramId)) {
+      return NextResponse.json(
+        { error: 'Invalid telegram chat id', telegram_error: 'chat_id должен быть числом' },
+        { status: 400 }
+      );
+    }
+
+    const message = `Ваш временный пароль для входа: ${code}\nПароль действителен до 13:00 следующего дня.`;
+
     const response = await fetch(`${TELEGRAM_API}/sendMessage`, {
       method: 'POST',
       headers: {
@@ -34,9 +43,15 @@ export async function POST(request: NextRequest) {
     });
 
     if (!response.ok) {
-      const errorData = await response.json();
+      const errorData = await response.json().catch(() => ({}));
       console.error('Telegram API error:', errorData);
-      throw new Error(`Telegram API error: ${JSON.stringify(errorData)}`);
+      return NextResponse.json(
+        {
+          error: 'Failed to send verification code',
+          telegram_error: errorData?.description || 'Неизвестная ошибка Telegram API'
+        },
+        { status: 502 }
+      );
     }
 
     return NextResponse.json({ success: true });
@@ -47,4 +62,4 @@ export async function POST(request: NextRequest) {
       { status: 500 }
     );
   }
-} 
+}
